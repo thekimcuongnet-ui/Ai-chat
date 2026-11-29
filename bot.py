@@ -12,11 +12,14 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 GITHUB_REPOSITORY = os.getenv("GITHUB_REPOSITORY")
 GITHUB_RUN_ID = os.getenv("GITHUB_RUN_ID")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-GEMINI_URL = (
-    f"https://generativelanguage.googleapis.com/v1beta/models/"
-    f"{GEMINI_MODEL}:generateContent"
-)
+# Ưu tiên model Flash hiện hành; có fallback nếu key chưa được cấp quyền model đầu.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_MODEL_CANDIDATES = list(dict.fromkeys([
+    GEMINI_MODEL,
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+]))
+ACTIVE_GEMINI_MODEL = GEMINI_MODEL
 
 if not DISCORD_TOKEN:
     raise RuntimeError("Thiếu DISCORD_TOKEN trong GitHub Actions Secrets.")
@@ -49,7 +52,7 @@ GIỚI HẠN:
 """.strip()
 
 
-def api_error_message(status: int, detail: str) -> str:
+def api_error_message(status: int, detail: str, model: str) -> str:
     detail = (detail or "Không có nội dung lỗi").replace("\n", " ").strip()
     detail = detail[:260]
     if status == 400:
@@ -57,7 +60,7 @@ def api_error_message(status: int, detail: str) -> str:
     if status == 401 or status == 403:
         return f"Gemini API key không hợp lệ hoặc chưa có quyền ({status}): {detail}"
     if status == 404:
-        return f"Không tìm thấy model {GEMINI_MODEL} (404). Kiểm tra GEMINI_MODEL."
+        return f"Không tìm thấy model {model} (404) hoặc API key chưa được cấp quyền dùng model này."
     if status == 429:
         return "Gemini đang giới hạn lượt gọi (429). Đợi một chút rồi nhắn lại nhé."
     if status >= 500:
@@ -66,6 +69,7 @@ def api_error_message(status: int, detail: str) -> str:
 
 
 async def gemini_generate(contents, max_output_tokens=500) -> str:
+    global ACTIVE_GEMINI_MODEL
     payload = {
         "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": contents,
@@ -78,41 +82,51 @@ async def gemini_generate(contents, max_output_tokens=500) -> str:
     timeout = aiohttp.ClientTimeout(total=35, connect=10)
     last_error = None
 
-    for attempt in range(2):
-        try:
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post(GEMINI_URL, json=payload, headers=headers) as response:
-                    try:
-                        data = await response.json(content_type=None)
-                    except Exception:
-                        data = {"error": {"message": (await response.text())[:260]}}
-                    if response.status >= 400:
-                        detail = data.get("error", {}).get("message", "Gemini API trả lỗi")
-                        if response.status in (429, 500, 502, 503, 504) and attempt == 0:
-                            await asyncio.sleep(2)
-                            continue
-                        raise RuntimeError(api_error_message(response.status, detail))
+    for model in GEMINI_MODEL_CANDIDATES:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent"
+        )
+        for attempt in range(2):
+            try:
+                async with aiohttp.ClientSession(timeout=timeout) as session:
+                    async with session.post(url, json=payload, headers=headers) as response:
+                        try:
+                            data = await response.json(content_type=None)
+                        except Exception:
+                            data = {"error": {"message": (await response.text())[:260]}}
+                        if response.status == 404:
+                            last_error = RuntimeError(
+                                api_error_message(404, data.get("error", {}).get("message", ""), model)
+                            )
+                            break
+                        if response.status >= 400:
+                            detail = data.get("error", {}).get("message", "Gemini API trả lỗi")
+                            if response.status in (429, 500, 502, 503, 504) and attempt == 0:
+                                await asyncio.sleep(2)
+                                continue
+                            raise RuntimeError(api_error_message(response.status, detail, model))
 
-            candidates = data.get("candidates", [])
-            if not candidates:
-                block_reason = data.get("promptFeedback", {}).get("blockReason")
-                if block_reason:
-                    raise RuntimeError(f"Gemini chặn nội dung: {block_reason}")
-                raise RuntimeError("Gemini không trả về câu trả lời. Thử gửi câu khác.")
-            parts = candidates[0].get("content", {}).get("parts", [])
-            answer = "\n".join(part.get("text", "") for part in parts).strip()
-            if not answer:
-                raise RuntimeError("Gemini trả về nội dung trống.")
-            return answer
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            last_error = exc
-            if attempt == 0:
-                await asyncio.sleep(1)
-                continue
-            raise RuntimeError(f"Không kết nối được Gemini API: {type(exc).__name__}") from exc
+                candidates = data.get("candidates", [])
+                if not candidates:
+                    block_reason = data.get("promptFeedback", {}).get("blockReason")
+                    if block_reason:
+                        raise RuntimeError(f"Gemini chặn nội dung: {block_reason}")
+                    raise RuntimeError("Gemini không trả về câu trả lời. Thử gửi câu khác.")
+                parts = candidates[0].get("content", {}).get("parts", [])
+                answer = "\n".join(part.get("text", "") for part in parts).strip()
+                if not answer:
+                    raise RuntimeError("Gemini trả về nội dung trống.")
+                ACTIVE_GEMINI_MODEL = model
+                return answer
+            except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+                last_error = exc
+                if attempt == 0:
+                    await asyncio.sleep(1)
+                    continue
+                raise RuntimeError(f"Không kết nối được Gemini API: {type(exc).__name__}") from exc
 
-    raise RuntimeError(str(last_error or "Gemini API không phản hồi."))
-
+    raise RuntimeError(str(last_error or "Không có model Gemini nào khả dụng. Kiểm tra quyền API key."))
 
 async def check_gemini_api() -> tuple[bool, str]:
     try:
@@ -120,7 +134,7 @@ async def check_gemini_api() -> tuple[bool, str]:
             [{"role": "user", "parts": [{"text": "Chỉ trả lời đúng một từ: OK"}]}],
             max_output_tokens=8,
         )
-        return True, f"Gemini API hoạt động bình thường ({GEMINI_MODEL})."
+        return True, f"Gemini API hoạt động bình thường ({ACTIVE_GEMINI_MODEL})."
     except Exception as exc:
         return False, str(exc)[:350]
 
