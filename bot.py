@@ -16,6 +16,8 @@ GITHUB_RUN_ID = os.getenv("GITHUB_RUN_ID")
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_MODEL_CANDIDATES = [GEMINI_MODEL]
 ACTIVE_GEMINI_MODEL = GEMINI_MODEL
+PROMPT_WHITELIST = {1367138674352979998}
+custom_prompt: str | None = None  # RAM only; reset when the workflow restarts.
 
 if not DISCORD_TOKEN:
     raise RuntimeError("Thiếu DISCORD_TOKEN trong GitHub Actions Secrets.")
@@ -67,7 +69,7 @@ def api_error_message(status: int, detail: str, model: str) -> str:
 async def gemini_generate(contents, max_output_tokens=500) -> str:
     global ACTIVE_GEMINI_MODEL
     payload = {
-        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT + (("\n\nYÊU CẦU TÙY CHỈNH CỦA NGƯỜI ĐƯỢC WHITELIST:\n" + custom_prompt) if custom_prompt else "")}]},
         "contents": contents,
         "generationConfig": {
             "temperature": 1.0,
@@ -180,6 +182,36 @@ async def start(interaction: discord.Interaction):
             "Tạm thời chưa trả lời được; kiểm tra API key/model rồi thử lại."
         )
     await interaction.edit_original_response(content=message)
+
+
+@bot.tree.command(
+    name="setting-prompt",
+    description="Cài prompt tùy chỉnh cho bot (chỉ người được whitelist)",
+)
+@app_commands.describe(prompt="Prompt mới cho bot, tối đa 4000 ký tự")
+async def setting_prompt(interaction: discord.Interaction, prompt: str):
+    global custom_prompt
+    if interaction.user.id not in PROMPT_WHITELIST:
+        await interaction.response.send_message(
+            "⛔ Mày không nằm trong whitelist nên không được chỉnh prompt.",
+            ephemeral=True,
+        )
+        return
+
+    prompt = prompt.strip()
+    if not prompt:
+        await interaction.response.send_message(
+            "⚠️ Prompt không được để trống.",
+            ephemeral=True,
+        )
+        return
+
+    custom_prompt = prompt[:4000]
+    await interaction.response.send_message(
+        "✅ Đã áp dụng prompt tùy chỉnh tạm thời. Bot sẽ dùng prompt này cho các tin nhắn tiếp theo. "
+        "Khi workflow bị stop và chạy lại, prompt sẽ tự trở về mặc định.",
+        ephemeral=True,
+    )
 
 
 @bot.tree.command(name="stop", description="Admin tắt bot và hủy GitHub Actions")
