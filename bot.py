@@ -1,5 +1,6 @@
 import os
 import asyncio
+import time
 from collections import defaultdict, deque
 
 import aiohttp
@@ -152,7 +153,6 @@ async def ask_gemini(channel_id: int, user_name: str, message: str) -> str:
     return answer[:1900]
 
 
-@bot.event
 async def refresh_pause_state():
     global bot_paused
     if not GITHUB_TOKEN or not GITHUB_REPOSITORY:
@@ -178,7 +178,16 @@ async def pause_state_loop():
     await bot.wait_until_ready()
     while not bot.is_closed():
         await refresh_pause_state()
-        await asyncio.sleep(8)
+        try:
+            url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/actions/variables/UHK_BOT_HEARTBEAT"
+            headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+                async with session.patch(url, headers=headers, json={"value": str(int(time.time()))}) as response:
+                    if response.status not in (200, 204):
+                        print(f"Heartbeat API {response.status}")
+        except Exception as exc:
+            print(f"Heartbeat error: {type(exc).__name__}")
+        await asyncio.sleep(15)
 
 
 @bot.event
