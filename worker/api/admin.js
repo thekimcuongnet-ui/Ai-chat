@@ -66,10 +66,19 @@ export default async function handler(req, res) {
     switch (body.action) {
       case "github_status": {
         const runs = await github(`actions/workflows/${encodeURIComponent(WORKFLOW)}/runs?per_page=5`);
-        return reply(res, 200, { ok: true, runs: (runs.workflow_runs || []).map(r => ({
-          id: r.id, name: r.name, status: r.status, conclusion: r.conclusion,
-          html_url: r.html_url, created_at: r.created_at
-        })) });
+        const readVariable = async name => {
+          const response = await fetch("https://api.github.com/repos/" + REPO + "/actions/variables/" + name, {
+            headers: { accept:"application/vnd.github+json", authorization:"Bearer " + process.env.GITHUB_TOKEN, "x-github-api-version":"2022-11-28" }
+          });
+          if (response.status === 404) return null;
+          if (!response.ok) throw new Error("GitHub variable " + name + ": " + response.status);
+          return (await response.json()).value;
+        };
+        const values = await Promise.all([readVariable("UHK_BOT_PAUSED"), readVariable("UHK_BOT_HEARTBEAT")]);
+        const beat = Number(values[1] || 0);
+        return reply(res, 200, { ok:true, paused:String(values[0] || "false").toLowerCase()==="true",
+          heartbeat:beat || null, heartbeatAge:beat ? Math.max(0, Math.floor(Date.now()/1000-beat)) : null,
+          runs:(runs.workflow_runs || []).map(r => ({ id:r.id, name:r.name, status:r.status, conclusion:r.conclusion, html_url:r.html_url, created_at:r.created_at })) });
       }
       case "github_start": {
         await setPause(false);
