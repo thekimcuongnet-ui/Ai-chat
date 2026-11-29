@@ -18,7 +18,8 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_MODEL_CANDIDATES = [GEMINI_MODEL]
 ACTIVE_GEMINI_MODEL = GEMINI_MODEL
 PROMPT_WHITELIST = {1367138674352979998}
-custom_prompt: str | None = None  # RAM only; reset when the workflow restarts.\nbot_paused = False
+custom_prompt: str | None = None  # RAM only; reset when the workflow restarts.
+bot_paused = False
 
 if not DISCORD_TOKEN:
     raise RuntimeError("Thiếu DISCORD_TOKEN trong GitHub Actions Secrets.")
