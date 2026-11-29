@@ -65,7 +65,15 @@ async function discord(path, init = {}) {
     headers: { authorization: `Bot ${token}`, "content-type": "application/json", ...(init.headers || {}) }
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`Discord API ${response.status}: ${data.message || "request failed"}`);
+  if (!response.ok) {
+    if (response.status === 403 && Number(data.code) === 50001) {
+      throw new Error("Bot Discord không có quyền truy cập máy chủ này (Missing Access). Hãy kiểm tra DISCORD_GUILD_ID có đúng server đã mời bot chưa; nếu bot chưa ở server, hãy mời bot vào server đó.");
+    }
+    if (response.status === 403 && Number(data.code) === 50013) {
+      throw new Error("Bot đã vào server nhưng thiếu quyền. Cấp View Channels, Read Message History và Send Messages cho role của bot ở kênh cần dùng.");
+    }
+    throw new Error(`Discord API ${response.status}: ${data.message || "request failed"} (mã ${data.code || "không rõ"})`);
+  }
   return data;
 }
 export default async function handler(req, res) {
