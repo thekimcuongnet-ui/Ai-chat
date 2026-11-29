@@ -95,10 +95,15 @@ export default async function handler(req, res) {
           if (!response.ok) throw new Error("GitHub variable " + name + ": " + response.status);
           return (await response.json()).value;
         };
-        const values = await Promise.all([readVariable("UHK_BOT_PAUSED"), readVariable("UHK_BOT_HEARTBEAT")]);
-        const beat = Number(values[1] || 0);
-        return reply(res, 200, { ok:true, paused:String(values[0] || "false").toLowerCase()==="true",
+        const variableResults = await Promise.all(["UHK_BOT_PAUSED","UHK_BOT_HEARTBEAT"].map(async name => {
+          try { return { value: await readVariable(name), error: null }; }
+          catch (error) { return { value: null, error: error.message }; }
+        }));
+        const pausedValue = variableResults[0].value;
+        const beat = Number(variableResults[1].value || 0);
+        return reply(res, 200, { ok:true, paused:String(pausedValue || "false").toLowerCase()==="true",
           heartbeat:beat || null, heartbeatAge:beat ? Math.max(0, Math.floor(Date.now()/1000-beat)) : null,
+          variablesWarning:variableResults.map(x=>x.error).filter(Boolean),
           runs:(runs.workflow_runs || []).map(r => ({ id:r.id, name:r.name, status:r.status, conclusion:r.conclusion, html_url:r.html_url, created_at:r.created_at })) });
       }
       case "github_start": {
@@ -129,8 +134,14 @@ export default async function handler(req, res) {
       case "discord_channels": {
         const guildId = process.env.DISCORD_GUILD_ID;
         if (!guildId) throw new Error("Thiếu DISCORD_GUILD_ID trên Vercel");
-        const channels = await discord(`guilds/${guildId}/channels`);
-        return reply(res, 200, { ok: true, channels: channels.filter(c => c.type === 0 || c.type === 5).map(c => ({ id: c.id, name: c.name, type: c.type })) });
+        const botUser = await discord("users/@me");
+        let channels;
+        try {
+          channels = await discord(`guilds/${guildId}/channels`);
+        } catch (error) {
+          throw new Error(`Discord token hiện thuộc bot ${botUser.username || "không rõ"} (ID ${botUser.id || "không rõ"}), nhưng GET danh sách kênh của server ${guildId} bị từ chối: ${error.message}. Nếu bot này đúng bot cũ, kiểm tra bot còn ở server; nếu không, DISCORD_TOKEN đang là token của bot khác.`);
+        }
+        return reply(res, 200, { ok: true, bot: { id: botUser.id, username: botUser.username }, channels: channels.filter(c => c.type === 0 || c.type === 5).map(c => ({ id: c.id, name: c.name, type: c.type })) });
       }
       case "discord_messages": {
         const channelId = String(body.channelId || "");
