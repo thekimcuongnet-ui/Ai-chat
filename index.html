@@ -16,7 +16,7 @@ function notice(t){el("adminNotice").textContent=t}
 async function loadDashboard(){
   try{
     const [g,c]=await Promise.all([adminRequest("github_status"),adminRequest("discord_channels")]);
-    el("botStatus").textContent=g.runs.length?g.runs.map(r=>`#${r.id} · ${r.status} · ${r.conclusion||"đang chạy"}`).join("\\n"):"Chưa có lượt chạy gần đây.";
+    el("botStatus").textContent=g.runs.length?g.runs.map(r=>`#${r.id} · ${r.status} · ${r.conclusion||"đang chạy"}`).join("\n"):"Chưa có lượt chạy gần đây.";
     el("channelSelect").innerHTML='<option value="">Chọn kênh Discord…</option>'+c.channels.map(x=>`<option value="${x.id}">#${x.name}</option>`).join("");
     notice("Đã kết nối GitHub và Discord.");
   }catch(e){notice(e.message+" · Hãy cấu hình DISCORD_TOKEN, DISCORD_GUILD_ID và GITHUB_TOKEN trong Vercel.");}
