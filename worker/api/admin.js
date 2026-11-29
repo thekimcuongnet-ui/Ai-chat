@@ -6,7 +6,7 @@ const OWNER_KEY = "admin-owner/owner.json";
 const REPO = process.env.GITHUB_REPOSITORY || "thekimcuongnet-ui/Ai-chat";
 const WORKFLOW = process.env.GITHUB_WORKFLOW_FILE || "bot.yml";
 
-const json = (data, status = 200) => new Response(JSON.stringify(data), {
+const json = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), {
   status,
   headers: {
     "content-type": "application/json; charset=utf-8",
