@@ -17,7 +17,7 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_MODEL_CANDIDATES = [GEMINI_MODEL]
 ACTIVE_GEMINI_MODEL = GEMINI_MODEL
 PROMPT_WHITELIST = {1367138674352979998}
-custom_prompt: str | None = None  # RAM only; reset when the workflow restarts.
+custom_prompt: str | None = None  # RAM only; reset when the workflow restarts.\nbot_paused = False
 
 if not DISCORD_TOKEN:
     raise RuntimeError("Thiếu DISCORD_TOKEN trong GitHub Actions Secrets.")
@@ -153,7 +153,39 @@ async def ask_gemini(channel_id: int, user_name: str, message: str) -> str:
 
 
 @bot.event
+async def refresh_pause_state():
+    global bot_paused
+    if not GITHUB_TOKEN or not GITHUB_REPOSITORY:
+        return
+    url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/actions/variables/UHK_BOT_PAUSED"
+    headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
+    try:
+        timeout = aiohttp.ClientTimeout(total=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url, headers=headers) as response:
+                if response.status == 200:
+                    data = await response.json()
+                    bot_paused = str(data.get("value", "false")).lower() == "true"
+                elif response.status == 404:
+                    bot_paused = False
+                else:
+                    print(f"Không đọc được trạng thái pause: GitHub API {response.status}")
+    except Exception as exc:
+        print(f"Lỗi đọc trạng thái pause: {type(exc).__name__}")
+
+
+async def pause_state_loop():
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        await refresh_pause_state()
+        await asyncio.sleep(8)
+
+
+@bot.event
 async def on_ready():
+    if not getattr(bot, "pause_loop_started", False):
+        bot.pause_loop_started = True
+        bot.loop.create_task(pause_state_loop())
     try:
         synced = await bot.tree.sync()
         print(f"Đã đăng nhập {bot.user}; đồng bộ {len(synced)} slash command.")
@@ -262,7 +294,7 @@ async def stop_error(interaction: discord.Interaction, error: app_commands.AppCo
 
 @bot.event
 async def on_message(message: discord.Message):
-    if message.author.bot or message.channel.id not in active_channels:
+    if message.author.bot or message.channel.id not in active_channels or bot_paused:
         return
     content = message.content.strip()
     if not content:
