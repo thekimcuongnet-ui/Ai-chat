@@ -1,7 +1,7 @@
 import { get, put } from "@vercel/blob";
 import { createHash } from "node:crypto";
 
-const ORIGIN = "https://thekimcuongnet.github.io";
+const ORIGIN = "https://thekimcuongnet-ui.github.io";
 const KEY = "admin-owner/owner.json";
 
 function headers(res) {
