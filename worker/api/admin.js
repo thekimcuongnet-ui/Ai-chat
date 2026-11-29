@@ -98,7 +98,7 @@ export default async function handler(req, res) {
       }
       case "discord_messages": {
         const channelId = String(body.channelId || "");
-        if (!/^\\d{17,20}$/.test(channelId)) return reply(res, 400, { error: "Channel ID không hợp lệ" });
+        if (!/^\d{17,20}$/.test(channelId)) return reply(res, 400, { error: "Channel ID không hợp lệ" });
         const messages = await discord(`channels/${channelId}/messages?limit=50`);
         return reply(res, 200, { ok: true, messages: messages.map(m => ({
           id: m.id, content: m.content, timestamp: m.timestamp,
@@ -109,7 +109,7 @@ export default async function handler(req, res) {
       case "discord_send": {
         const channelId = String(body.channelId || "");
         const content = String(body.content || "").trim();
-        if (!/^\\d{17,20}$/.test(channelId)) return reply(res, 400, { error: "Channel ID không hợp lệ" });
+        if (!/^\d{17,20}$/.test(channelId)) return reply(res, 400, { error: "Channel ID không hợp lệ" });
         if (!content || content.length > 2000) return reply(res, 400, { error: "Tin nhắn phải từ 1 đến 2000 ký tự" });
         const message = await discord(`channels/${channelId}/messages`, { method: "POST", body: JSON.stringify({ content, allowed_mentions: { parse: [] } }) });
         return reply(res, 200, { ok: true, messageId: message.id });
