@@ -184,7 +184,12 @@ async def pause_state_loop():
             headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
                 async with session.patch(url, headers=headers, json={"value": str(int(time.time()))}) as response:
-                    if response.status not in (200, 204):
+                    if response.status == 404:
+                        create_url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/actions/variables"
+                        async with session.post(create_url, headers=headers, json={"name":"UHK_BOT_HEARTBEAT","value":str(int(time.time()))}) as created:
+                            if created.status not in (201, 204):
+                                print(f"Heartbeat create API {created.status}")
+                    elif response.status not in (200, 204):
                         print(f"Heartbeat API {response.status}")
         except Exception as exc:
             print(f"Heartbeat error: {type(exc).__name__}")
