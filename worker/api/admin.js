@@ -44,6 +44,19 @@ async function setPause(paused) {
   }
   if (!response.ok) throw new Error(`Không cập nhật được trạng thái tạm dừng (GitHub API ${response.status}). Cần quyền Actions: Read and write cho GITHUB_TOKEN.`);
 }
+async function setRepoVariable(name, value) {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) throw new Error("Thiếu GITHUB_TOKEN trên Vercel");
+  const base = `https://api.github.com/repos/${REPO}/actions/variables/${name}`;
+  const headers = { accept:"application/vnd.github+json", authorization:`Bearer ${token}`, "x-github-api-version":"2022-11-28", "content-type":"application/json" };
+  let response = await fetch(base, { headers });
+  if (response.status === 404) {
+    response = await fetch(`https://api.github.com/repos/${REPO}/actions/variables`, { method:"POST", headers, body:JSON.stringify({ name, value:String(value) }) });
+  } else if (response.ok) {
+    response = await fetch(base, { method:"PATCH", headers, body:JSON.stringify({ value:String(value) }) });
+  }
+  if (!response.ok) throw new Error(`Không cập nhật được ${name} (GitHub API ${response.status}). Cần quyền Actions: Read and write cho GITHUB_TOKEN.`);
+}
 async function discord(path, init = {}) {
   const token = process.env.DISCORD_TOKEN;
   if (!token) throw new Error("Thiếu DISCORD_TOKEN trên Vercel");
@@ -99,7 +112,7 @@ export default async function handler(req, res) {
         for (const run of active) await github(`actions/runs/${run.id}/cancel`, { method: "POST" });
         return reply(res, 200, { ok: true, canceled: active.length });
       }
-      case "discord_channels": {
+      case "discord_start_channel": {\n        const channelId = String(body.channelId || "");\n        if (!/^\\d{17,20}$/.test(channelId)) return reply(res, 400, { error: "Channel ID không hợp lệ" });\n        await setRepoVariable("UHK_BOT_CHANNEL_ID", channelId);\n        return reply(res, 200, { ok:true, channelId, message:"Đã yêu cầu Gemini bắt đầu hoạt động trong kênh đã chọn. Bot sẽ nhận cấu hình trong vài giây." });\n      }\n      case "discord_channels": {
         const guildId = process.env.DISCORD_GUILD_ID;
         if (!guildId) throw new Error("Thiếu DISCORD_GUILD_ID trên Vercel");
         const channels = await discord(`guilds/${guildId}/channels`);
