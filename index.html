@@ -17,20 +17,30 @@ const el=id=>document.getElementById(id);
 async function adminRequest(action,extra={}){const r=await fetch("https://ai-chat-admin-backend.vercel.app/api/admin",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,...extra})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Backend error");return d}
 function notice(t){el("adminNotice").textContent=t}
 async function loadDashboard(){
-  try{
-    const [g,c]=await Promise.all([adminRequest("github_status"),adminRequest("discord_channels")]);
+  const [gr,cr]=await Promise.allSettled([adminRequest("github_status"),adminRequest("discord_channels")]);
+  if(gr.status==="fulfilled"){
+    const g=gr.value;
     el("botStatus").textContent=g.runs.length?g.runs.map(r=>`#${r.id} · ${r.status} · ${r.conclusion||"đang chạy"}`).join("\n"):"Chưa có lượt chạy gần đây.";
     const active=g.runs.find(r=>r.status==="in_progress"||r.status==="queued");
     const alive=g.heartbeatAge!==null && g.heartbeatAge<45;
     el("liveAction").textContent="GitHub Action: "+(active?(active.status==="in_progress"?"ĐANG CHẠY":"ĐANG XẾP HÀNG"):"ĐÃ DỪNG");
     el("liveBot").textContent="Discord Bot: "+(alive?"ONLINE · heartbeat "+g.heartbeatAge+" giây trước":"OFFLINE / chưa nhận heartbeat");
     el("liveGemini").textContent="Gemini: "+(alive?(g.paused?"BOT ĐANG TẠM DỪNG":"SẴN SÀNG · chờ tin nhắn Discord"):"Chưa có kết nối bot để xác nhận");
-    el("liveUpdated").textContent="Cập nhật "+new Date().toLocaleTimeString()+" · tự làm mới mỗi 5 giây";
-    const selectedChannel=el("channelSelect").value;
+    if(g.variablesWarning?.length) notice("GitHub đọc trạng thái biến bị từ chối: "+g.variablesWarning.join("; "));
+  } else {
+    el("botStatus").textContent="Không tải được trạng thái GitHub.";
+    notice("GitHub: "+gr.reason.message);
+  }
+  if(cr.status==="fulfilled"){
+    const c=cr.value, selectedChannel=el("channelSelect").value;
     el("channelSelect").innerHTML='<option value="">Chọn kênh Discord…</option>'+c.channels.map(x=>`<option value="${x.id}">#${x.name}</option>`).join("");
     if(c.channels.some(x=>x.id===selectedChannel)) el("channelSelect").value=selectedChannel;
-    notice("Đã kết nối GitHub và Discord.");
-  }catch(e){notice(e.message+" · Hãy cấu hình DISCORD_TOKEN, DISCORD_GUILD_ID và GITHUB_TOKEN trong Vercel.");}
+    if(c.bot) el("liveGemini").textContent+=" · Discord: "+c.bot.username;
+  } else {
+    el("channelSelect").innerHTML='<option value="">Không tải được kênh</option>';
+    notice("Discord: "+cr.reason.message);
+  }
+  el("liveUpdated").textContent="Cập nhật "+new Date().toLocaleTimeString()+" · tự làm mới mỗi 30 giây";
 }
 async function loadMessages(){
   const channelId=el("channelSelect").value;if(!channelId){notice("Chọn kênh trước.");return}
@@ -46,6 +56,6 @@ el("refreshMessages").addEventListener("click",loadMessages);
 el("channelSelect").addEventListener("change",loadMessages);
 el("sendMessage").addEventListener("click",async()=>{try{const d=await adminRequest("discord_send",{channelId:el("channelSelect").value,content:el("customMessage").value});el("customMessage").value="";notice("Đã gửi tin nhắn "+d.messageId);loadMessages()}catch(e){notice(e.message)}});
 
-async function init(){await loadDashboard();setInterval(loadDashboard,5000)}
+async function init(){await loadDashboard();setInterval(loadDashboard,30000)}
 init();
 </script></body></html>
