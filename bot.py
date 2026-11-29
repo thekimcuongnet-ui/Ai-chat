@@ -175,10 +175,29 @@ async def refresh_pause_state():
         print(f"Lỗi đọc trạng thái pause: {type(exc).__name__}")
 
 
+async def refresh_active_channel():
+    if not GITHUB_TOKEN or not GITHUB_REPOSITORY:
+        return
+    url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/actions/variables/UHK_BOT_CHANNEL_ID"
+    headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            async with session.get(url, headers=headers) as response:
+                if response.status == 200:
+                    data = await response.json()
+                    channel_id = int(data.get("value", "0"))
+                    if channel_id:
+                        active_channels.add(channel_id)
+                elif response.status != 404:
+                    print(f"Không đọc được kênh Gemini: GitHub API {response.status}")
+    except Exception as exc:
+        print(f"Lỗi đọc kênh Gemini: {type(exc).__name__}")
+
+
 async def pause_state_loop():
     await bot.wait_until_ready()
     while not bot.is_closed():
-        await refresh_pause_state()
+        await refresh_pause_state()\n        await refresh_active_channel()
         try:
             url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/actions/variables/UHK_BOT_HEARTBEAT"
             headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
