@@ -7,34 +7,123 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
-GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
-GITHUB_TOKEN = os.environ["GITHUB_TOKEN"]
-GITHUB_REPOSITORY = os.environ["GITHUB_REPOSITORY"]
-GITHUB_RUN_ID = os.environ["GITHUB_RUN_ID"]
+DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+GITHUB_REPOSITORY = os.getenv("GITHUB_REPOSITORY")
+GITHUB_RUN_ID = os.getenv("GITHUB_RUN_ID")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 GEMINI_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/models/"
     f"{GEMINI_MODEL}:generateContent"
 )
 
+if not DISCORD_TOKEN:
+    raise RuntimeError("Thiếu DISCORD_TOKEN trong GitHub Actions Secrets.")
+if not GEMINI_API_KEY:
+    raise RuntimeError("Thiếu GEMINI_API_KEY trong GitHub Actions Secrets.")
+
 intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-# Chat chỉ hoạt động trong những kênh đã được bật bằng /start.
 active_channels: set[int] = set()
-history = defaultdict(lambda: deque(maxlen=12))
+history = defaultdict(lambda: deque(maxlen=16))
 
-SYSTEM_PROMPT = (
-    "Bạn là chatbot Discord người Việt, nói chuyện cực kỳ lầy lội, bố láo, "
-    "cà khịa và có khi chửi thề nhẹ theo kiểu bạn bè thân thiết. Hãy đáp trả "
-    "tự nhiên, sắc sảo, hài hước, đôi khi roast người đang chat nhưng không "
-    "được đe dọa, kích động bạo lực, tiết lộ thông tin riêng tư, hoặc miệt thị "
-    "người khác dựa trên đặc điểm nhạy cảm/nhóm được bảo vệ. Không công kích "
-    "quá đà khi người dùng đang nghiêm túc hoặc gặp chuyện buồn. Trả lời bằng "
-    "tiếng Việt, ngắn gọn như chat Discord. Không tự nhận là Gemini."
-)
+SYSTEM_PROMPT = """
+Bạn là UHK AI Chat, chatbot Discord người Việt có cá tính lầy lội, láo vừa,
+cà khịa nhanh, sắc sảo và hài hước như một đứa bạn thân trong nhóm chat.
+NHIỆM VỤ:
+- Đọc đúng nội dung tin nhắn mới nhất và trả lời trực tiếp vào ý người gửi.
+- Nếu họ chửi/cà khịa bạn, hãy bật lại dí dỏm, không trả lời né tránh.
+- Nếu họ hỏi kiến thức, hãy trả lời đúng câu hỏi nhưng giữ giọng bố láo vui vẻ.
+- Có thể dùng tiếng lóng và chửi thề nhẹ ở mức đùa vui, thay đổi cách nói,
+  không lặp lại một câu mẫu.
+- Dựa vào lịch sử hội thoại để hiểu câu trước/sau; không bịa rằng đang lag.
+- Trả lời tiếng Việt tự nhiên, ngắn gọn như Discord; thường 1-3 câu.
+GIỚI HẠN:
+- Không đe dọa, kích động bạo lực, tiết lộ dữ liệu riêng tư.
+- Không miệt thị dựa trên đặc điểm nhạy cảm/nhóm được bảo vệ.
+- Nếu người dùng đang gặp chuyện buồn/nghiêm túc, giảm cà khịa và giúp tử tế.
+- Không tự nhận là người thật hoặc tự nhận là Gemini.
+""".strip()
+
+
+def api_error_message(status: int, detail: str) -> str:
+    detail = (detail or "Không có nội dung lỗi").replace("\n", " ").strip()
+    detail = detail[:260]
+    if status == 400:
+        return f"Gemini từ chối yêu cầu (400): {detail}"
+    if status == 401 or status == 403:
+        return f"Gemini API key không hợp lệ hoặc chưa có quyền ({status}): {detail}"
+    if status == 404:
+        return f"Không tìm thấy model {GEMINI_MODEL} (404). Kiểm tra GEMINI_MODEL."
+    if status == 429:
+        return "Gemini đang giới hạn lượt gọi (429). Đợi một chút rồi nhắn lại nhé."
+    if status >= 500:
+        return f"Máy chủ Gemini đang lỗi ({status}). Thử lại sau nhé."
+    return f"Gemini API lỗi ({status}): {detail}"
+
+
+async def gemini_generate(contents, max_output_tokens=500) -> str:
+    payload = {
+        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "contents": contents,
+        "generationConfig": {
+            "temperature": 1.0,
+            "maxOutputTokens": max_output_tokens,
+        },
+    }
+    headers = {"x-goog-api-key": GEMINI_API_KEY}
+    timeout = aiohttp.ClientTimeout(total=35, connect=10)
+    last_error = None
+
+    for attempt in range(2):
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(GEMINI_URL, json=payload, headers=headers) as response:
+                    try:
+                        data = await response.json(content_type=None)
+                    except Exception:
+                        data = {"error": {"message": (await response.text())[:260]}}
+                    if response.status >= 400:
+                        detail = data.get("error", {}).get("message", "Gemini API trả lỗi")
+                        if response.status in (429, 500, 502, 503, 504) and attempt == 0:
+                            await asyncio.sleep(2)
+                            continue
+                        raise RuntimeError(api_error_message(response.status, detail))
+
+            candidates = data.get("candidates", [])
+            if not candidates:
+                block_reason = data.get("promptFeedback", {}).get("blockReason")
+                if block_reason:
+                    raise RuntimeError(f"Gemini chặn nội dung: {block_reason}")
+                raise RuntimeError("Gemini không trả về câu trả lời. Thử gửi câu khác.")
+            parts = candidates[0].get("content", {}).get("parts", [])
+            answer = "\n".join(part.get("text", "") for part in parts).strip()
+            if not answer:
+                raise RuntimeError("Gemini trả về nội dung trống.")
+            return answer
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            last_error = exc
+            if attempt == 0:
+                await asyncio.sleep(1)
+                continue
+            raise RuntimeError(f"Không kết nối được Gemini API: {type(exc).__name__}") from exc
+
+    raise RuntimeError(str(last_error or "Gemini API không phản hồi."))
+
+
+async def check_gemini_api() -> tuple[bool, str]:
+    try:
+        answer = await gemini_generate(
+            [{"role": "user", "parts": [{"text": "Chỉ trả lời đúng một từ: OK"}]}],
+            max_output_tokens=8,
+        )
+        return True, f"Gemini API hoạt động bình thường ({GEMINI_MODEL})."
+    except Exception as exc:
+        return False, str(exc)[:350]
+
 
 async def ask_gemini(channel_id: int, user_name: str, message: str) -> str:
     contents = list(history[channel_id])
@@ -42,32 +131,14 @@ async def ask_gemini(channel_id: int, user_name: str, message: str) -> str:
         "role": "user",
         "parts": [{"text": f"{user_name}: {message}"}],
     })
-    payload = {
-        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 1.0,
-            "maxOutputTokens": 500,
-        },
-    }
-    headers = {"x-goog-api-key": GEMINI_API_KEY}
-    timeout = aiohttp.ClientTimeout(total=45)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.post(GEMINI_URL, json=payload, headers=headers) as response:
-            data = await response.json()
-            if response.status >= 400:
-                detail = data.get("error", {}).get("message", "Gemini API lỗi")
-                raise RuntimeError(detail)
-    candidates = data.get("candidates", [])
-    if not candidates:
-        raise RuntimeError("Gemini không trả về câu trả lời.")
-    parts = candidates[0].get("content", {}).get("parts", [])
-    answer = "\n".join(part.get("text", "") for part in parts).strip()
-    if not answer:
-        raise RuntimeError("Gemini trả về nội dung trống.")
-    history[channel_id].append({"role": "user", "parts": [{"text": f"{user_name}: {message}"}]})
+    answer = await gemini_generate(contents)
+    history[channel_id].append({
+        "role": "user",
+        "parts": [{"text": f"{user_name}: {message}"}],
+    })
     history[channel_id].append({"role": "model", "parts": [{"text": answer}]})
     return answer[:1900]
+
 
 @bot.event
 async def on_ready():
@@ -75,26 +146,44 @@ async def on_ready():
         synced = await bot.tree.sync()
         print(f"Đã đăng nhập {bot.user}; đồng bộ {len(synced)} slash command.")
     except Exception as exc:
-        print(f"Không đồng bộ được slash command: {exc}")
+        print(f"Không đồng bộ được slash command: {type(exc).__name__}: {exc}")
     print("UHK AI Chat đang online.")
+
 
 @bot.tree.command(name="start", description="Bật chế độ Gemini chat trong kênh này")
 async def start(interaction: discord.Interaction):
+    await interaction.response.defer(thinking=True)
+    ok, status = await check_gemini_api()
     active_channels.add(interaction.channel_id)
     history[interaction.channel_id].clear()
-    await interaction.response.send_message(
-        "🤖 Gemini đã nhập cuộc. Nói gì đi, tao đang rảnh để cà khịa đây!",
-        allowed_mentions=discord.AllowedMentions.none(),
-    )
+
+    if ok:
+        message = (
+            "🤖 **UHK AI Chat đã bật!**\n"
+            f"🟢 **Gemini API:** {status}\n"
+            "Nói gì đi, tao đang chờ có đứa để cà khịa đây 💀"
+        )
+    else:
+        message = (
+            "🤖 **Bot Discord đã bật chế độ chat**, nhưng Gemini chưa sẵn sàng.\n"
+            f"🔴 **Gemini API:** {status}\n"
+            "Tạm thời chưa trả lời được; kiểm tra API key/model rồi thử lại."
+        )
+    await interaction.edit_original_response(content=message)
+
 
 @bot.tree.command(name="stop", description="Admin tắt bot và hủy GitHub Actions")
 @app_commands.checks.has_permissions(administrator=True)
 async def stop(interaction: discord.Interaction):
     await interaction.response.send_message(
-        "🛑 Admin đã ra lệnh tắt. Đang hủy GitHub Actions, bot sẽ offline ngay!",
+        "🛑 Admin đã ra lệnh tắt bot. Đang dừng GitHub Actions…",
         allowed_mentions=discord.AllowedMentions.none(),
     )
-    await asyncio.sleep(2)
+    await asyncio.sleep(3)
+    if not GITHUB_TOKEN or not GITHUB_REPOSITORY or not GITHUB_RUN_ID:
+        print("Thiếu thông tin GitHub để tự hủy workflow.")
+        return
+
     url = (
         f"https://api.github.com/repos/{GITHUB_REPOSITORY}/"
         f"actions/runs/{GITHUB_RUN_ID}/cancel"
@@ -109,21 +198,25 @@ async def stop(interaction: discord.Interaction):
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(url, headers=headers) as response:
                 if response.status not in (202, 409):
-                    body = await response.text()
+                    body = (await response.text())[:300]
                     print(f"Không hủy được workflow ({response.status}): {body}")
+                else:
+                    print("Đã gửi yêu cầu hủy GitHub Actions.")
     except Exception as exc:
-        print(f"Lỗi khi yêu cầu hủy workflow: {exc}")
+        print(f"Lỗi khi yêu cầu hủy workflow: {type(exc).__name__}: {exc}")
+
 
 @stop.error
 async def stop_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
     if isinstance(error, app_commands.MissingPermissions):
         message = "⛔ Lệnh này chỉ dành cho Admin có quyền Administrator."
     else:
-        message = "Không thực hiện được lệnh stop."
+        message = f"Không thực hiện được lệnh stop: {type(error).__name__}."
     if interaction.response.is_done():
         await interaction.followup.send(message, ephemeral=True)
     else:
         await interaction.response.send_message(message, ephemeral=True)
+
 
 @bot.event
 async def on_message(message: discord.Message):
@@ -132,6 +225,7 @@ async def on_message(message: discord.Message):
     content = message.content.strip()
     if not content:
         return
+
     async with message.channel.typing():
         try:
             answer = await ask_gemini(
@@ -145,11 +239,13 @@ async def on_message(message: discord.Message):
                 allowed_mentions=discord.AllowedMentions.none(),
             )
         except Exception as exc:
-            print(f"Gemini error: {exc}")
+            error_text = str(exc)[:350]
+            print(f"Gemini error: {type(exc).__name__}: {error_text}")
             await message.reply(
-                "Ủa Gemini đang lag, đợi tí rồi nói tiếp nha 💀",
+                f"⚠️ Gemini chưa trả lời được: {error_text}",
                 mention_author=False,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
+
 
 bot.run(DISCORD_TOKEN)
