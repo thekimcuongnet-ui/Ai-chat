@@ -12,7 +12,7 @@
 <div class="tile"><b>Discord</b><p class="muted">Chọn kênh để xem tin nhắn.</p><select id="channelSelect"><option value="">Đang tải kênh…</option></select><button id="startGemini" style="margin:8px 0">Bắt đầu Gemini ở kênh đã chọn</button><button id="refreshMessages" class="secondary">Tải tin nhắn</button></div>
 <div class="tile" style="grid-column:1/-1"><b>Tin nhắn Discord</b><div id="messages" class="muted">Chưa tải tin nhắn.</div><textarea id="customMessage" rows="3" placeholder="Nhập tin nhắn muốn gửi vào kênh đã chọn…"></textarea><button id="sendMessage">Gửi tin nhắn</button><p id="adminNotice" class="notice"></p></div>
 </div>
-<p class="notice">Nếu Discord báo 403 Missing Access: kiểm tra DISCORD_GUILD_ID đúng máy chủ đã mời bot; bot phải được mời vào server và có quyền View Channels, Read Message History, Send Messages ở kênh đã chọn.</p></section></main><script>
+<p class="notice">Nếu Discord báo 403 / mã 50001 ở bước tải danh sách kênh dù ID và quyền đã đúng: kiểm tra DISCORD_TOKEN trên Vercel có thuộc đúng bot đang được mời vào server DISCORD_GUILD_ID không. GITHUB_TOKEN cần quyền Variables: Read and write để dashboard đọc/ghi trạng thái bot.</p></section></main><script>
 const el=id=>document.getElementById(id);
 async function adminRequest(action,extra={}){const r=await fetch("https://ai-chat-admin-backend.vercel.app/api/admin",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,...extra})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Backend error");return d}
 function notice(t){el("adminNotice").textContent=t}
