@@ -1,0 +1,11 @@
+name = "uhk-ai-chat-owner-gate"
+main = "src/index.js"
+compatibility_date = "2026-11-29"
+
+[[durable_objects.bindings]]
+name = "OWNER_GATE"
+class_name = "OwnerGate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OwnerGate"]
