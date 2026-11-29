@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090d18"><title>UHK AI Chat · Admin</title><style>
 :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#090d18;color:#edf2ff}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 20% 0,#17264a 0,transparent 45%),#090d18}.wrap{max-width:980px;margin:auto;padding:32px 18px}.card{background:#111a2b;border:1px solid #263653;border-radius:20px;padding:24px;box-shadow:0 20px 70px #0005}.center{min-height:85vh;display:grid;place-items:center}.muted{color:#9aabc8}.hidden{display:none!important}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1{font-size:clamp(24px,5vw,36px);margin:0 0 8px}.pill{border:1px solid #334969;border-radius:999px;padding:7px 12px;color:#b9d0ff;font-size:13px}button{border:0;border-radius:12px;padding:12px 16px;background:#648cff;color:white;font-weight:700;cursor:pointer}button.secondary{background:#253550}input,textarea,select{width:100%;padding:12px;border-radius:10px;border:1px solid #334969;background:#0b1322;color:white;margin:8px 0 14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:20px}.tile{background:#0b1424;border:1px solid #263653;padding:18px;border-radius:14px}.tile b{display:block;margin-bottom:7px}.notice{color:#ffd78b;font-size:14px;line-height:1.5}#denied{text-align:center}
-</style></head><body><main class="wrap center"><section id="checking" class="card"><h1>UHK AI Chat</h1><p class="muted">Đang xác minh thiết bị…</p></section><section id="denied" class="card hidden"><h1>Không có quyền truy cập</h1><p class="muted">Dashboard này chỉ dành cho thiết bị Admin đầu tiên đã đăng ký.</p></section><section id="claim" class="card hidden"><h1>Đăng ký thiết bị Admin</h1><p class="muted">Đây là thiết bị đầu tiên truy cập. Xác nhận để khóa quyền quản trị vào thiết bị này.</p><p class="notice">Sau khi đăng ký, thiết bị khác sẽ bị từ chối. Không xóa dữ liệu trang web hoặc bộ nhớ trình duyệt trên thiết bị Admin.</p><button id="claimBtn">Đăng ký thiết bị này</button><p id="claimError" class="notice"></p></section><section id="dashboard" class="card hidden"><div class="top"><div><h1>UHK AI Chat · Dashboard</h1><p class="muted">Khu vực quản trị riêng tư</p></div><span class="pill">ADMIN DEVICE</span></div>
+</style></head><body><main class="wrap center"><section id="dashboard" class="card"><div class="top"><div><h1>UHK AI Chat · Dashboard</h1><p class="muted">Khu vực quản trị riêng tư</p></div><span class="pill">ADMIN DEVICE</span></div>
 <div class="grid">
 <div class="tile"><b>GitHub Actions / Bot</b><p id="botStatus" class="muted">Đang tải trạng thái…</p><div class="tile" style="margin:12px 0"><b>LIVE STATUS</b><p id="liveAction">GitHub Action: đang kiểm tra…</p><p id="liveBot">Discord Bot: đang kiểm tra…</p><p id="liveGemini">Gemini: đang kiểm tra…</p><p id="liveUpdated" class="muted">Đang kết nối…</p></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
@@ -15,7 +15,6 @@
 <p class="notice">Gemini chỉ có thể hiển thị trạng thái xử lý an toàn; dashboard không đọc suy nghĩ nội bộ của mô hình. Muốn bật điều khiển Discord/GitHub, cần thêm secrets ở Vercel.</p></section></main><script>
 const API_BASE = "https://ai-chat-admin-backend.vercel.app/api/owner";
 const el=id=>document.getElementById(id);
-function show(id){["checking","denied","claim","dashboard"].forEach(x=>el(x).classList.toggle("hidden",x!==id));}
 async function adminRequest(action,extra={}){const r=await fetch("https://ai-chat-admin-backend.vercel.app/api/admin",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,...extra})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Backend error");return d}
 function notice(t){el("adminNotice").textContent=t}
 async function loadDashboard(){
@@ -40,11 +39,12 @@ async function loadMessages(){
 }
 el("startBot").addEventListener("click",async()=>{try{const d=await adminRequest("github_start");notice(d.message);setTimeout(loadDashboard,2500)}catch(e){notice(e.message)}});
 el("pauseBot").addEventListener("click",async()=>{try{const d=await adminRequest("bot_pause");notice(d.message)}catch(e){notice(e.message)}});
-el("resumeBot").addEventListener("click",async()=>{try{const d=await adminRequest("bot_resume");notice(d.message);await loadDashboard()}catch(e){notice(e.message)}});\nel("stopBot").addEventListener("click",async()=>{if(!confirm("Dừng hẳn và hủy GitHub Action đang chạy?"))return;try{const d=await adminRequest("github_stop");notice("Đã gửi lệnh dừng "+d.canceled+" lượt chạy.");setTimeout(loadDashboard,1500)}catch(e){notice(e.message)}});
+el("resumeBot").addEventListener("click",async()=>{try{const d=await adminRequest("bot_resume");notice(d.message);await loadDashboard()}catch(e){notice(e.message)}});
+el("stopBot").addEventListener("click",async()=>{if(!confirm("Dừng hẳn và hủy GitHub Action đang chạy?"))return;try{const d=await adminRequest("github_stop");notice("Đã gửi lệnh dừng "+d.canceled+" lượt chạy.");setTimeout(loadDashboard,1500)}catch(e){notice(e.message)}});
 el("refreshMessages").addEventListener("click",loadMessages);
 el("channelSelect").addEventListener("change",loadMessages);
 el("sendMessage").addEventListener("click",async()=>{try{const d=await adminRequest("discord_send",{channelId:el("channelSelect").value,content:el("customMessage").value});el("customMessage").value="";notice("Đã gửi tin nhắn "+d.messageId);loadMessages()}catch(e){notice(e.message)}});
 
-async function init(){show("dashboard");await loadDashboard();setInterval(loadDashboard,5000)}
+async function init(){await loadDashboard();setInterval(loadDashboard,5000)}
 init();
 </script></body></html>
