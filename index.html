@@ -32,6 +32,7 @@ el("stopBot").addEventListener("click",async()=>{if(!confirm("Dừng tất cả 
 el("refreshMessages").addEventListener("click",loadMessages);
 el("channelSelect").addEventListener("change",loadMessages);
 el("sendMessage").addEventListener("click",async()=>{try{const d=await adminRequest("discord_send",{channelId:el("channelSelect").value,content:el("customMessage").value});el("customMessage").value="";notice("Đã gửi tin nhắn "+d.messageId);loadMessages()}catch(e){notice(e.message)}});
-\nasync function init(){show("dashboard");loadDashboard()}
+
+async function init(){show("dashboard");loadDashboard()}
 init();
 </script></body></html>
