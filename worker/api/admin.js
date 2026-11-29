@@ -30,6 +30,20 @@ async function github(path, init = {}) {
   }
   return response.status === 204 ? null : response.json();
 }
+async function setPause(paused) {
+  const name = "UHK_BOT_PAUSED";
+  const base = `https://api.github.com/repos/${REPO}/actions/variables/${name}`;
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) throw new Error("Thiếu GITHUB_TOKEN trên Vercel");
+  const headers = { accept:"application/vnd.github+json", authorization:`Bearer ${token}`, "x-github-api-version":"2022-11-28", "content-type":"application/json" };
+  let response = await fetch(base, { headers });
+  if (response.status === 404) {
+    response = await fetch(`https://api.github.com/repos/${REPO}/actions/variables`, { method:"POST", headers, body:JSON.stringify({ name, value: String(paused) }) });
+  } else if (response.ok) {
+    response = await fetch(base, { method:"PATCH", headers, body:JSON.stringify({ value: String(paused) }) });
+  }
+  if (!response.ok) throw new Error(`Không cập nhật được trạng thái tạm dừng (GitHub API ${response.status}). Cần quyền Actions: Read and write cho GITHUB_TOKEN.`);
+}
 async function discord(path, init = {}) {
   const token = process.env.DISCORD_TOKEN;
   if (!token) throw new Error("Thiếu DISCORD_TOKEN trên Vercel");
@@ -57,9 +71,19 @@ export default async function handler(req, res) {
           html_url: r.html_url, created_at: r.created_at
         })) });
       }
-      case "github_start":
+      case "github_start": {
+        await setPause(false);
         await github(`actions/workflows/${encodeURIComponent(WORKFLOW)}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) });
-        return reply(res, 200, { ok: true, message: "Đã gửi yêu cầu chạy workflow." });
+        return reply(res, 200, { ok: true, message: "Đã gửi yêu cầu Start bot." });
+      }
+      case "bot_pause": {
+        await setPause(true);
+        return reply(res, 200, { ok: true, paused: true, message: "Đã tạm dừng bot. GitHub Action vẫn tiếp tục chạy." });
+      }
+      case "bot_resume": {
+        await setPause(false);
+        return reply(res, 200, { ok: true, paused: false, message: "Bot đã hoạt động trở lại." });
+      }
       case "github_stop": {
         const runs = await github(`actions/workflows/${encodeURIComponent(WORKFLOW)}/runs?status=in_progress&per_page=10`);
         const active = runs.workflow_runs || [];
