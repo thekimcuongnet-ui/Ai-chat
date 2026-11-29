@@ -12,13 +12,9 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 GITHUB_REPOSITORY = os.getenv("GITHUB_REPOSITORY")
 GITHUB_RUN_ID = os.getenv("GITHUB_RUN_ID")
-# Ưu tiên model Flash hiện hành; có fallback nếu key chưa được cấp quyền model đầu.
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-GEMINI_MODEL_CANDIDATES = list(dict.fromkeys([
-    GEMINI_MODEL,
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-]))
+# Chỉ dùng Flash-Lite miễn phí; không tự chuyển sang model trả phí.
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_MODEL_CANDIDATES = [GEMINI_MODEL]
 ACTIVE_GEMINI_MODEL = GEMINI_MODEL
 
 if not DISCORD_TOKEN:
