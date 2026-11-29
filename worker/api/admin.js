@@ -1,7 +1,7 @@
 import { get } from "@vercel/blob";
 import { createHash } from "node:crypto";
 
-const ORIGIN = "https://thekimcuongnet.github.io";
+const ORIGIN = "https://thekimcuongnet-ui.github.io";
 const OWNER_KEY = "admin-owner/owner.json";
 const REPO = process.env.GITHUB_REPOSITORY || "thekimcuongnet-ui/Ai-chat";
 const WORKFLOW = process.env.GITHUB_WORKFLOW_FILE || "bot.yml";
