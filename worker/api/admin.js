@@ -112,7 +112,13 @@ export default async function handler(req, res) {
         for (const run of active) await github(`actions/runs/${run.id}/cancel`, { method: "POST" });
         return reply(res, 200, { ok: true, canceled: active.length });
       }
-      case "discord_start_channel": {\n        const channelId = String(body.channelId || "");\n        if (!/^\\d{17,20}$/.test(channelId)) return reply(res, 400, { error: "Channel ID không hợp lệ" });\n        await setRepoVariable("UHK_BOT_CHANNEL_ID", channelId);\n        return reply(res, 200, { ok:true, channelId, message:"Đã yêu cầu Gemini bắt đầu hoạt động trong kênh đã chọn. Bot sẽ nhận cấu hình trong vài giây." });\n      }\n      case "discord_channels": {
+      case "discord_start_channel": {
+        const channelId = String(body.channelId || "");
+        if (!/^\d{17,20}$/.test(channelId)) return reply(res, 400, { error: "Channel ID không hợp lệ" });
+        await setRepoVariable("UHK_BOT_CHANNEL_ID", channelId);
+        return reply(res, 200, { ok:true, channelId, message:"Đã yêu cầu Gemini bắt đầu hoạt động trong kênh đã chọn. Bot sẽ nhận cấu hình trong vài giây." });
+      }
+      case "discord_channels": {
         const guildId = process.env.DISCORD_GUILD_ID;
         if (!guildId) throw new Error("Thiếu DISCORD_GUILD_ID trên Vercel");
         const channels = await discord(`guilds/${guildId}/channels`);
