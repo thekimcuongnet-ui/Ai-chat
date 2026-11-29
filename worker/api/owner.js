@@ -1,4 +1,4 @@
-import { list, put } from "@vercel/blob";
+import { get, put } from "@vercel/blob";
 import { createHash } from "node:crypto";
 
 const ALLOWED_ORIGIN = "https://thekimcuongnet-ui.github.io";
@@ -19,12 +19,9 @@ function response(data, status = 200) {
 }
 
 async function readOwner() {
-  const result = await list({ prefix: KEY, limit: 1 });
-  const blob = result.blobs?.find((item) => item.pathname === KEY);
+  const blob = await get(KEY, { access: "private" });
   if (!blob) return null;
-  const res = await fetch(blob.downloadUrl, { cache: "no-store" });
-  if (!res.ok) throw new Error("Cannot read owner record");
-  return await res.json();
+  return JSON.parse(await new Response(blob.stream).text());
 }
 
 export default async function handler(req) {
