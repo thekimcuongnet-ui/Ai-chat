@@ -198,7 +198,8 @@ async def refresh_active_channel():
 async def pause_state_loop():
     await bot.wait_until_ready()
     while not bot.is_closed():
-        await refresh_pause_state()\n        await refresh_active_channel()
+        await refresh_pause_state()
+        await refresh_active_channel()
         try:
             url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/actions/variables/UHK_BOT_HEARTBEAT"
             headers = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json"}
