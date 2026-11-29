@@ -1,8 +1,4 @@
-import { get } from "@vercel/blob";
-import { createHash } from "node:crypto";
-
 const ORIGIN = "https://thekimcuongnet-ui.github.io";
-const OWNER_KEY = "admin-owner/owner.json";
 const REPO = process.env.GITHUB_REPOSITORY || "thekimcuongnet-ui/Ai-chat";
 const WORKFLOW = process.env.GITHUB_WORKFLOW_FILE || "bot.yml";
 
@@ -16,11 +12,6 @@ function headers(res) {
 function reply(res, status, data) {
   headers(res);
   return res.status(status).json(data);
-}
-async function ownerRecord() {
-  const blob = await get(OWNER_KEY, { access: "private" });
-  if (!blob) return null;
-  return JSON.parse(await new Response(blob.stream).text());
 }
 async function github(path, init = {}) {
   const token = process.env.GITHUB_TOKEN;
@@ -57,12 +48,7 @@ export default async function handler(req, res) {
   if (req.headers.origin && req.headers.origin !== ORIGIN) return reply(res, 403, { error: "Forbidden origin" });
   const body = typeof req.body === "string" ? (() => { try { return JSON.parse(req.body); } catch { return null; } })() : req.body;
   if (!body || typeof body !== "object") return reply(res, 400, { error: "Invalid JSON" });
-  const deviceKey = typeof body.deviceKey === "string" ? body.deviceKey : "";
-  if (deviceKey.length < 40 || deviceKey.length > 200) return reply(res, 401, { error: "Unauthorized" });
   try {
-    const owner = await ownerRecord();
-    const fingerprint = createHash("sha256").update(deviceKey).digest("hex");
-    if (!owner || owner.fingerprint !== fingerprint) return reply(res, 403, { error: "Unauthorized device" });
     switch (body.action) {
       case "github_status": {
         const runs = await github(`actions/workflows/${encodeURIComponent(WORKFLOW)}/runs?per_page=5`);
