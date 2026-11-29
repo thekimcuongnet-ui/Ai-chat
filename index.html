@@ -8,7 +8,7 @@ const el=id=>document.getElementById(id);
 function show(id){["checking","denied","claim","dashboard"].forEach(x=>el(x).classList.toggle("hidden",x!==id));}
 function getKey(){let k=localStorage.getItem(DEVICE_KEY);if(!k){k=crypto.randomUUID()+crypto.randomUUID();localStorage.setItem(DEVICE_KEY,k)}return k}
 async function request(action){const r=await fetch(API_BASE,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,deviceKey:getKey()})});const data=await r.json();if(!r.ok)throw new Error(data.error||"Backend error");return data}
-async function init(){try{const v=await request("verify");if(v.owner){show("dashboard");return}if(v.claimable){show("claim");return}show("denied")}catch(e){show("claim");el("claimError").textContent="Backend chưa cấu hình. Cần triển khai Worker trước khi đăng ký Admin.";el("claimBtn").disabled=true}}
+async function init(){try{const v=await request("verify");if(v.owner){show("dashboard");return}if(v.claimable){show("claim");return}show("denied")}catch(e){show("claim");el("claimError").textContent="Không kết nối được backend. Chưa đăng ký Admin; hãy tải lại sau khi backend hoạt động.";el("claimBtn").disabled=true}}
 el("claimBtn").addEventListener("click",async()=>{el("claimBtn").disabled=true;try{const r=await request("claim");if(r.owner){show("dashboard")}else{show("denied")}}catch(e){el("claimError").textContent=e.message;el("claimBtn").disabled=false}});
 init();
 </script></body></html>
