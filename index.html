@@ -26,7 +26,9 @@ async function loadDashboard(){
     el("liveBot").textContent="Discord Bot: "+(alive?"ONLINE · heartbeat "+g.heartbeatAge+" giây trước":"OFFLINE / chưa nhận heartbeat");
     el("liveGemini").textContent="Gemini: "+(alive?(g.paused?"BOT ĐANG TẠM DỪNG":"SẴN SÀNG · chờ tin nhắn Discord"):"Chưa có kết nối bot để xác nhận");
     el("liveUpdated").textContent="Cập nhật "+new Date().toLocaleTimeString()+" · tự làm mới mỗi 5 giây";
+    const selectedChannel=el("channelSelect").value;
     el("channelSelect").innerHTML='<option value="">Chọn kênh Discord…</option>'+c.channels.map(x=>`<option value="${x.id}">#${x.name}</option>`).join("");
+    if(c.channels.some(x=>x.id===selectedChannel)) el("channelSelect").value=selectedChannel;
     notice("Đã kết nối GitHub và Discord.");
   }catch(e){notice(e.message+" · Hãy cấu hình DISCORD_TOKEN, DISCORD_GUILD_ID và GITHUB_TOKEN trong Vercel.");}
 }
