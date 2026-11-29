@@ -1,4 +1,4 @@
-const ORIGIN = "https://thekimcuongnet.github.io";
+const ORIGIN = "https://thekimcuongnet-ui.github.io";
 export default function handler(req, res) {
   res.setHeader("access-control-allow-origin", ORIGIN);
   res.setHeader("access-control-allow-methods", "GET, OPTIONS");
