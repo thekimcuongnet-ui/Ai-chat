@@ -42,7 +42,7 @@ async function setPause(paused) {
   } else if (response.ok) {
     response = await fetch(base, { method:"PATCH", headers, body:JSON.stringify({ value: String(paused) }) });
   }
-  if (!response.ok) throw new Error(`Không cập nhật được trạng thái tạm dừng (GitHub API ${response.status}). Cần quyền Actions: Read and write cho GITHUB_TOKEN.`);
+  if (!response.ok) throw new Error(`Không cập nhật được trạng thái tạm dừng (GitHub API ${response.status}). Cần quyền Variables: Read and write cho GITHUB_TOKEN (và Actions: Read and write để chạy/hủy workflow).`);
 }
 async function setRepoVariable(name, value) {
   const token = process.env.GITHUB_TOKEN;
@@ -55,7 +55,7 @@ async function setRepoVariable(name, value) {
   } else if (response.ok) {
     response = await fetch(base, { method:"PATCH", headers, body:JSON.stringify({ value:String(value) }) });
   }
-  if (!response.ok) throw new Error(`Không cập nhật được ${name} (GitHub API ${response.status}). Cần quyền Actions: Read and write cho GITHUB_TOKEN.`);
+  if (!response.ok) throw new Error(`Không cập nhật được ${name} (GitHub API ${response.status}). Cần quyền Variables: Read and write cho GITHUB_TOKEN.`);
 }
 async function discord(path, init = {}) {
   const token = process.env.DISCORD_TOKEN;
