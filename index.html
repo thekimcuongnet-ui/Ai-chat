@@ -5,11 +5,11 @@
 <div class="grid">
 <div class="tile"><b>GitHub Actions / Bot</b><p id="botStatus" class="muted">Đang tải trạng thái…</p><div class="tile" style="margin:12px 0"><b>LIVE STATUS</b><p id="liveAction">GitHub Action: đang kiểm tra…</p><p id="liveBot">Discord Bot: đang kiểm tra…</p><p id="liveGemini">Gemini: đang kiểm tra…</p><p id="liveUpdated" class="muted">Đang kết nối…</p></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-<button id="startBot">Start</button>
+<button id="startBot">Chạy Action · Mở bot</button>
 <button id="pauseBot" class="secondary">Tạm dừng</button>
 <button id="resumeBot" class="secondary">Tiếp tục</button>
 <button id="stopBot" class="secondary">Dừng hẳn</button></div></div>
-<div class="tile"><b>Discord</b><p class="muted">Chọn kênh để xem tin nhắn.</p><select id="channelSelect"><option value="">Đang tải kênh…</option></select><button id="refreshMessages" class="secondary">Tải tin nhắn</button></div>
+<div class="tile"><b>Discord</b><p class="muted">Chọn kênh để xem tin nhắn.</p><select id="channelSelect"><option value="">Đang tải kênh…</option></select><button id="startGemini" style="margin:8px 0">Bắt đầu Gemini ở kênh đã chọn</button><button id="refreshMessages" class="secondary">Tải tin nhắn</button></div>
 <div class="tile" style="grid-column:1/-1"><b>Tin nhắn Discord</b><div id="messages" class="muted">Chưa tải tin nhắn.</div><textarea id="customMessage" rows="3" placeholder="Nhập tin nhắn muốn gửi vào kênh đã chọn…"></textarea><button id="sendMessage">Gửi tin nhắn</button><p id="adminNotice" class="notice"></p></div>
 </div>
 <p class="notice">Gemini chỉ có thể hiển thị trạng thái xử lý an toàn; dashboard không đọc suy nghĩ nội bộ của mô hình. Muốn bật điều khiển Discord/GitHub, cần thêm secrets ở Vercel.</p></section></main><script>
@@ -36,7 +36,7 @@ async function loadMessages(){
     [...el("messages").children].forEach((node,i)=>{const m=d.messages[i];node.children[0].textContent=m.author.username+(m.author.bot?" · bot":"");node.children[1].textContent=" · "+new Date(m.timestamp).toLocaleString();node.children[2].textContent=m.content||"[không có nội dung văn bản]";});
   }catch(e){notice(e.message)}
 }
-el("startBot").addEventListener("click",async()=>{try{const d=await adminRequest("github_start");notice(d.message);setTimeout(loadDashboard,2500)}catch(e){notice(e.message)}});
+el("startBot").addEventListener("click",async()=>{try{const d=await adminRequest("github_start");notice(d.message);setTimeout(loadDashboard,2500)}catch(e){notice(e.message)}});\nel("startGemini").addEventListener("click",async()=>{const channelId=el("channelSelect").value;if(!channelId){notice("Chọn kênh Discord trước khi bật Gemini.");return}try{const d=await adminRequest("discord_start_channel",{channelId});notice(d.message);await loadMessages()}catch(e){notice(e.message)}});
 el("pauseBot").addEventListener("click",async()=>{try{const d=await adminRequest("bot_pause");notice(d.message)}catch(e){notice(e.message)}});
 el("resumeBot").addEventListener("click",async()=>{try{const d=await adminRequest("bot_resume");notice(d.message);await loadDashboard()}catch(e){notice(e.message)}});
 el("stopBot").addEventListener("click",async()=>{if(!confirm("Dừng hẳn và hủy GitHub Action đang chạy?"))return;try{const d=await adminRequest("github_stop");notice("Đã gửi lệnh dừng "+d.canceled+" lượt chạy.");setTimeout(loadDashboard,1500)}catch(e){notice(e.message)}});
