@@ -187,6 +187,7 @@ async def refresh_active_channel():
                     data = await response.json()
                     channel_id = int(data.get("value", "0"))
                     if channel_id:
+                        active_channels.clear()
                         active_channels.add(channel_id)
                 elif response.status != 404:
                     print(f"Không đọc được kênh Gemini: GitHub API {response.status}")
