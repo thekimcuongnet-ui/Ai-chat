@@ -196,6 +196,7 @@ async def refresh_active_channel():
                     if channel_id:
                         active_channels.clear()
                         active_channels.add(channel_id)
+                        reply_all_channels.add(channel_id)
                 elif response.status != 404:
                     print(f"Không đọc được kênh Gemini: GitHub API {response.status}")
     except Exception as exc:
@@ -242,6 +243,7 @@ async def start(interaction: discord.Interaction):
     await interaction.response.defer(thinking=True)
     ok, status = await check_gemini_api()
     active_channels.add(interaction.channel_id)
+    reply_all_channels.add(interaction.channel_id)
     history[interaction.channel_id].clear()
 
     if ok:
@@ -405,7 +407,7 @@ async def on_message(message: discord.Message):
 
     content = message.content.strip()
     image_parts = []
-    for attachment in message.attachments:
+    for attachment in message.attachments[:3]:
         if attachment.content_type and attachment.content_type.startswith("image/"):
             if attachment.size > 8 * 1024 * 1024:
                 continue
