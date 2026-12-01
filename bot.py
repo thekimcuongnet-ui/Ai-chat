@@ -1,5 +1,6 @@
 import os
 import asyncio
+import base64
 import time
 from collections import defaultdict, deque
 
@@ -31,6 +32,9 @@ intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
 active_channels: set[int] = set()
+reply_bot_channels: set[int] = set()
+reply_all_channels: set[int] = set()
+bot_reply_chain_count = defaultdict(int)
 history = defaultdict(lambda: deque(maxlen=16))
 
 SYSTEM_PROMPT = """
@@ -139,16 +143,19 @@ async def check_gemini_api() -> tuple[bool, str]:
         return False, str(exc)[:350]
 
 
-async def ask_gemini(channel_id: int, user_name: str, message: str) -> str:
+async def ask_gemini(channel_id: int, user_name: str, message: str, image_parts=None) -> str:
     contents = list(history[channel_id])
+    user_parts = [{"text": f"{user_name}: {message}"}]
+    if image_parts:
+        user_parts.extend(image_parts)
     contents.append({
         "role": "user",
-        "parts": [{"text": f"{user_name}: {message}"}],
+        "parts": user_parts,
     })
     answer = await gemini_generate(contents)
     history[channel_id].append({
         "role": "user",
-        "parts": [{"text": f"{user_name}: {message}"}],
+        "parts": [{"text": f"{user_name}: {message}" + (" [đã gửi ảnh]" if image_parts else "")}],
     })
     history[channel_id].append({"role": "model", "parts": [{"text": answer}]})
     return answer[:1900]
@@ -282,6 +289,47 @@ async def setting_prompt(interaction: discord.Interaction, prompt: str):
     )
 
 
+@bot.tree.command(name="reply-bots", description="Bật/tắt việc trả lời tin nhắn từ bot/app khác")
+@app_commands.describe(enabled="Bật hoặc tắt trả lời bot khác")
+async def reply_bots(interaction: discord.Interaction, enabled: bool):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("⛔ Chỉ Admin mới được đổi cài đặt này.", ephemeral=True)
+        return
+    channel_id = interaction.channel_id
+    if enabled:
+        reply_bot_channels.add(channel_id)
+        bot_reply_chain_count[channel_id] = 0
+        status = "đã bật"
+    else:
+        reply_bot_channels.discard(channel_id)
+        bot_reply_chain_count[channel_id] = 0
+        status = "đã tắt"
+    await interaction.response.send_message(
+        f"🤖 Chế độ trả lời bot/app khác **{status}** trong kênh này. "
+        "Để tránh vòng lặp bot-bot, bot sẽ dừng sau 3 lượt trả lời bot liên tiếp cho tới khi có người thật nhắn.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="reply-all", description="Bật/tắt trả lời mọi tin nhắn trong kênh")
+@app_commands.describe(enabled="Bật để trả lời mọi tin nhắn người dùng; tắt để chỉ trả lời khi được nhắc")
+async def reply_all(interaction: discord.Interaction, enabled: bool):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("⛔ Chỉ Admin mới được đổi cài đặt này.", ephemeral=True)
+        return
+    channel_id = interaction.channel_id
+    if enabled:
+        reply_all_channels.add(channel_id)
+        status = "đã bật"
+    else:
+        reply_all_channels.discard(channel_id)
+        status = "đã tắt"
+    await interaction.response.send_message(
+        f"📨 Chế độ trả lời mọi tin nhắn **{status}** trong kênh này.",
+        ephemeral=True,
+    )
+
+
 @bot.tree.command(name="stop", description="Admin tắt bot và hủy GitHub Actions")
 @app_commands.checks.has_permissions(administrator=True)
 async def stop(interaction: discord.Interaction):
@@ -330,18 +378,60 @@ async def stop_error(interaction: discord.Interaction, error: app_commands.AppCo
 
 @bot.event
 async def on_message(message: discord.Message):
-    if message.author.bot or message.channel.id not in active_channels or bot_paused:
+    if bot.user and message.author.id == bot.user.id:
         return
+    channel_id = message.channel.id
+    if channel_id not in active_channels or bot_paused:
+        return
+    if message.author.bot:
+        if channel_id not in reply_bot_channels:
+            return
+        if bot_reply_chain_count[channel_id] >= 3:
+            return
+        bot_reply_chain_count[channel_id] += 1
+    else:
+        bot_reply_chain_count[channel_id] = 0
+        if channel_id not in reply_all_channels:
+            is_mentioned = bot.user in message.mentions if bot.user else False
+            is_reply_to_bot = False
+            if message.reference and message.reference.message_id:
+                try:
+                    referenced = await message.channel.fetch_message(message.reference.message_id)
+                    is_reply_to_bot = bool(bot.user and referenced.author.id == bot.user.id)
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    pass
+            if not (is_mentioned or is_reply_to_bot):
+                return
+
     content = message.content.strip()
-    if not content:
+    image_parts = []
+    for attachment in message.attachments:
+        if attachment.content_type and attachment.content_type.startswith("image/"):
+            if attachment.size > 8 * 1024 * 1024:
+                continue
+            try:
+                raw_image = await attachment.read()
+                mime_type = attachment.content_type.split(";")[0]
+                image_parts.append({
+                    "inline_data": {
+                        "mime_type": mime_type,
+                        "data": base64.b64encode(raw_image).decode("ascii"),
+                    }
+                })
+            except (discord.HTTPException, OSError):
+                continue
+    if not content and not image_parts:
         return
+    if not content and image_parts:
+        content = "Hãy xem ảnh đính kèm và mô tả, phân tích nội dung ảnh."
 
     async with message.channel.typing():
         try:
             answer = await ask_gemini(
-                message.channel.id,
+                channel_id,
                 message.author.display_name,
                 content,
+                image_parts=image_parts,
             )
             await message.reply(
                 answer,
